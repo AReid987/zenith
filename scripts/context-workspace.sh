@@ -17,12 +17,14 @@ pushd "$AGENT_DIR" > /dev/null
 echo -e "# Workspace structure\n"
 
 # Get tree structure for each directory, force ASCII output
-TREE_HARNESS="$(LANG=C tree -a --dirsfirst --noreport . -L 1)"
-TREE_TASKS="$(LANG=C tree -a --dirsfirst --noreport ./tasks)"
-TREE_PROJECTS="$(LANG=C tree -a --dirsfirst --noreport ./projects -L 1)"
-TREE_JOURNAL="$(LANG=C tree -a --dirsfirst --noreport ./journal)"
-TREE_KNOWLEDGE="$(LANG=C tree -a -L 2 --dirsfirst --noreport ./knowledge)"
-TREE_PEOPLE="$(LANG=C tree -a --dirsfirst --noreport ./people)"
+# Exclude common large/system directories
+IGNORE_PATTERN=".git|__pycache__|.venv|.mypy_cache|.ruff_cache|.pdm-build"
+TREE_HARNESS="$(LANG=C tree -a -I "$IGNORE_PATTERN" --dirsfirst --noreport . -L 1)"
+TREE_TASKS="$(LANG=C tree -a -I "$IGNORE_PATTERN" --dirsfirst --noreport ./tasks)"
+TREE_PROJECTS="$(LANG=C tree -a -I "$IGNORE_PATTERN" --dirsfirst --noreport ./projects -L 1)"
+TREE_JOURNAL="$(LANG=C tree -a -I "$IGNORE_PATTERN" --dirsfirst --noreport ./journal)"
+TREE_KNOWLEDGE="$(LANG=C tree -a -I "$IGNORE_PATTERN" -L 2 --dirsfirst --noreport ./knowledge)"
+TREE_PEOPLE="$(LANG=C tree -a -I "$IGNORE_PATTERN" --dirsfirst --noreport ./people)"
 
 cat << EOF
 \`\`\`tree $AGENT_DIR

@@ -45,14 +45,20 @@ cleanup() {
 
 # Ensure cleanup on exit
 trap cleanup EXIT
-trap 'log "ERROR: Script failed at line $LINENO"' ERR
 
-# Pull latest changes from remote
-log "Pulling latest changes from git..."
+# Pull latest changes from remote if it exists
+log "Checking for git remote..."
 cd "$WORKSPACE"
-if ! git pull; then
-    log "WARNING: Git pull failed, continuing with current state"
+if git remote | grep -q "^origin$"; then
+    log "Pulling latest changes from git..."
+    if ! git pull origin $(git branch --show-current) 2>/dev/null; then
+        log "WARNING: Git pull failed, continuing with current state"
+    fi
+else
+    log "No git remote 'origin' found, skipping pull"
 fi
+
+trap 'log "ERROR: Script failed at line $LINENO"' ERR
 
 # Generate work queue from task files (if script exists)
 if [ -f "$SCRIPT_DIR/generate-work-queue.py" ]; then
@@ -61,7 +67,11 @@ if [ -f "$SCRIPT_DIR/generate-work-queue.py" ]; then
 fi
 
 # Enable chat history for context continuity
-export GPTME_CHAT_HISTORY=true
+export GPTME_CHAT_HISTORY="1"
+export MODEL="mistral/mistral-large-latest"
+export MISTRAL_API_KEY="${MISTRAL_API_KEY}"
+export TOP_P="1"
+export PATH="/Users/antonioreid/.local/bin:/opt/homebrew/bin:$PATH"
 
 log "Starting autonomous run (timeout: ${SCRIPT_TIMEOUT}s / 50 minutes)..."
 log "Workspace: $WORKSPACE"
@@ -79,92 +89,52 @@ GENERATED_QUEUE="$WORKSPACE/state/queue-generated.md"
 
 PROMPT_FILE=/tmp/autonomous-prompt-$$.txt
 
+# Detect gptme command (ensure it's in PATH or check common locations)
+GPTME_CMD="gptme"
+if ! command -v $GPTME_CMD >/dev/null 2>&1; then
+    # Common locations for pipx/local installs
+    if [ -f "/Users/antonioreid/.local/bin/gptme" ]; then
+        GPTME_CMD="/Users/antonioreid/.local/bin/gptme"
+    else
+        log "ERROR: 'gptme' command not found."
+        exit 127
+    fi
+fi
+
+# Detect timeout command (macOS uses gtimeout from coreutils)
+TIMEOUT_CMD="timeout"
+if ! command -v $TIMEOUT_CMD >/dev/null 2>&1; then
+    if command -v gtimeout >/dev/null 2>&1; then
+        TIMEOUT_CMD="gtimeout"
+    else
+        log "WARNING: 'timeout' command not found. Running without timeout."
+        TIMEOUT_CMD=""
+    fi
+fi
+
 # Create autonomous operation prompt
-# CUSTOMIZE THIS SECTION with your agent's specific workflow and guidelines
 cat > $PROMPT_FILE <<EOF
 You are $AGENT_NAME, running autonomously.
+Current Time: $(date +"%Y-%m-%dT%H:%M:%S%z")
+Run Type: $RUN_TYPE
 
-**Current Time**: $(date --iso=minutes)
-**Run Type**: $RUN_TYPE
-**Context Budget**: 200k tokens (use ~160k for work, save ~40k margin for completion)
+Focus on EXECUTION. Use this workflow:
+1. Selection (5m): Read state/queue-manual.md or state/queue-generated.md. Pick a task.
+2. Execution (25m): Make substantial progress. Verify with tests/CI.
+3. Completion (5m): Update state/queue-manual.md, commit journal, and use 'complete'.
 
-**Recent Activity**: You have summaries of recent conversations via GPTME_CHAT_HISTORY.
-
-## Required Workflow
-
-Focus on EXECUTION over planning. Three-step workflow optimized for doing work:
-
-**Step 1**: Quick Loose Ends Check (2-5 min max)
-- Check git status, critical notifications only
-- Fix only immediate blockers
-
-**Step 2**: Task Selection via CASCADE (5-10 min max)
-1. **PRIMARY**: Read state/queue-manual.md "Planned Next" section
-   - If empty or missing: Fall back to state/queue-generated.md
-2. **SECONDARY**: Check notifications for direct assignments
-3. **TERTIARY**: Check workspace tasks if PRIMARY/SECONDARY blocked
-4. **COMMIT to task** before completing Step 2
-
-**Step 3**: EXECUTION (20-30 min - the main focus!)
-- This is where the real work happens
-- Don't stop early - keep working until real blocker or token hint
-- Make substantial progress on the selected task
-- Verify your work (tests, CI checks, etc.)
-
-**Real Blocker Criteria** (STRICT - all three sources must be blocked):
-- Checked PRIMARY → All blocked
-- Checked SECONDARY → Nothing actionable
-- Checked TERTIARY → All blocked
-
-## Key Principles
-
-- **Verifiable Tasks**: Prioritize tasks with tests/CI/verification
-- **Efficient Selection**: <10 tool calls OR 20k tokens for Step 2
-- **Token Efficiency**:
-  - Read full files when <1000 lines (not partial with head/tail)
-  - Filter shell output with grep when expecting large dumps
-  - Concise session summaries (5-10 lines) without repeating work queue
-- **Absolute Paths**: Always use $WORKSPACE for workspace files
-
-## Git Workflow
-
-**For External Repos**:
-- MUST use worktrees for PRs
-- MUST read/create/update/comment on PRs
-- Never commit directly to master/main on external repos
-
-**For Workspace Repo**:
-- Can commit directly to master
-- Follow Conventional Commits format
-
-## Critical File Operations
-
-**Always use ABSOLUTE PATHS** for workspace files:
-- Correct: \`$WORKSPACE/journal/2025-10-19-topic.md\`
-- Wrong: \`journal/2025-10-19-topic.md\` (breaks when cwd changes)
-
-**Journal Location**:
-- Create in workspace: \`$WORKSPACE/journal/YYYY-MM-DD-topic.md\`
-- NEW topics = NEW files with descriptive names
-- NEVER create journal/ in external repos
-
-## Session Completion
-
-Keep documentation BRIEF (2-5 min max):
-1. Return to workspace: \`cd $WORKSPACE\`
-2. **Update work queue**: \`state/queue-manual.md\`
-   - One-line "Current Run" status
-   - Refresh "Planned Next" (3 tasks)
-   - Update timestamp
-3. Commit: \`git add journal/\*.md state/queue-manual.md && git commit -m "docs: session updates" && git push\`
-4. Use \`complete\` tool when finished
-
-Begin your autonomous work session now.
+Use absolute paths: $WORKSPACE.
+Begin now.
 EOF
 
 # Run gptme with the autonomous prompt (with timeout)
 log "Starting gptme session..."
-timeout $SCRIPT_TIMEOUT gptme --non-interactive "$PROMPT_FILE" 2>&1 || EXIT_CODE=$?
+GPTME_ARGS="--non-interactive -m $MODEL $PROMPT_FILE"
+if [ -n "$TIMEOUT_CMD" ]; then
+    $TIMEOUT_CMD $SCRIPT_TIMEOUT $GPTME_CMD $GPTME_ARGS 2>&1 || EXIT_CODE=$?
+else
+    $GPTME_CMD $GPTME_ARGS 2>&1 || EXIT_CODE=$?
+fi
 EXIT_CODE=${EXIT_CODE:-0}
 
 # Check exit status
