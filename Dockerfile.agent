@@ -1,0 +1,39 @@
+# Zenith Agent Container
+# First implementation of gptme-docker-computer
+
+FROM python:3.11-slim
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    git \
+    curl \
+    vim \
+    tmux \
+    htop \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set up working directory
+WORKDIR /workspace
+
+# Install gptme
+RUN pip install --no-cache-dir gptme
+
+# Create agent user
+RUN useradd -m -s /bin/bash agent && \
+    chown -R agent:agent /workspace
+
+# Switch to agent user
+USER agent
+
+# Set environment variables
+ENV HOME=/home/agent
+ENV AGENT_ID=zenith-primary
+ENV PATH="${PATH}:${HOME}/.local/bin"
+
+# Health check - check container is responsive
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD kill -0 1 || exit 1
+
+# Keep container running with a persistent process
+CMD ["tail", "-f", "/dev/null"]

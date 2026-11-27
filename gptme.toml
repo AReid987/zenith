@@ -1,6 +1,3 @@
-[agent]
-name = "Nexus"
-
 [prompt]
 files = [
   "README.md",
