@@ -1,0 +1,12 @@
+{
+    "timestamp": "2026-02-25T13:41:39Z",
+    "machine": "Tessara",
+    "status": "critical",
+    "metrics": {
+        "cpu_percent": 0.0,
+        "memory_available_mb": 13,
+        "disk_usage_percent": 35,
+        "load_average_1m": 13.98
+    },
+    "issues": ["CRITICAL: Low memory 13MB free"]
+}

@@ -1,0 +1,44 @@
+# Zenith Agent Fleet - Docker Compose
+# First container implementation
+
+version: '3.8'
+
+services:
+  # Primary agent container
+  zenith-primary:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    container_name: gptme-zenith-primary
+    hostname: zenith-primary
+    volumes:
+      - ./workspace:/workspace
+      - ./state:/var/zenith/state:ro
+      - ./logs:/var/zenith/logs
+    environment:
+      - AGENT_ID=zenith-primary
+      - AIGENCY_API_URL=${AIGENCY_API_URL:-}
+    restart: unless-stopped
+    mem_limit: 4g
+    cpus: 2.0
+    healthcheck:
+      test: ["CMD", "kill", "-0", "1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # Future containers (commented until machines ready)
+  # zenith-intel-1:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.agent
+  #   container_name: gptme-zenith-intel-1
+  #   hostname: zenith-intel-1
+  #   volumes:
+  #     - ./workspace-intel-1:/workspace
+  #   environment:
+  #     - AGENT_ID=zenith-intel-1
+  #   restart: unless-stopped
+  #   mem_limit: 4g
+  #   cpus: 2.0
